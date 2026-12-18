@@ -202,5 +202,17 @@
       },
       "title": "Encryption disabled on {name}"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "replay_protection": "Replay protection"
+        },
+        "data_description": {
+          "replay_protection": "Ignores copies of packets that were sent before, for example a recorded button press. Recommended for devices that open a door or disarm an alarm. If the device is ignored after replacing its battery, its counter has restarted: restore it, for example by syncing the device with the manufacturer's app."
+        }
+      }
+    }
   }
 }

@@ -16,9 +16,17 @@ from homeassistant.components.bluetooth.passive_update_processor import (
     PassiveBluetoothProcessorCoordinator,
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.storage import Store
 
-from .const import CONF_SLEEPY_DEVICE
+from .const import CONF_SLEEPY_DEVICE, DOMAIN
 from .types import BTHomeConfigEntry
+
+STORAGE_VERSION = 1
+
+
+def get_counter_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, int]]:
+    """Return the store with the last accepted encryption counter."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.counter.{entry_id}")
 
 
 class BTHomePassiveBluetoothProcessorCoordinator(
@@ -51,11 +59,33 @@ class BTHomePassiveBluetoothProcessorCoordinator(
         self._cancel_event_driven: CALLBACK_TYPE | None = None
         self.replaying = False
         self.paused = False
+        self._counter_store = get_counter_store(hass, entry.entry_id)
+        self._stored_counter = 0
 
     @property
     def sleepy_device(self) -> bool:
         """Return True if the device is a sleepy device."""
         return self.entry.data.get(CONF_SLEEPY_DEVICE, self.device_data.sleepy_device)  # type: ignore[no-any-return]
+
+    async def async_load_counter(self) -> None:
+        """Restore the counter, so packets from before a restart are refused."""
+        if stored := await self._counter_store.async_load():
+            self._stored_counter = stored["counter"]
+            self.device_data.encryption_counter = self._stored_counter
+
+    async def async_save_counter(self) -> None:
+        """Save the last accepted counter."""
+        self._stored_counter = int(self.device_data.encryption_counter)
+        await self._counter_store.async_save({"counter": self._stored_counter})
+
+    @callback
+    def async_counter_updated(self) -> None:
+        """Save a new counter at once, a delayed write is lost in a power cut."""
+        if (
+            self.device_data.strict_counter
+            and self.device_data.encryption_counter != self._stored_counter
+        ):
+            self.hass.async_create_task(self.async_save_counter())
 
     @callback
     @override

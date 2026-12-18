@@ -24,11 +24,12 @@ from .const import (
     BTHOME_BLE_EVENT,
     CONF_BINDKEY,
     CONF_DISCOVERED_EVENT_CLASSES,
+    CONF_REPLAY_PROTECTION,
     CONF_SLEEPY_DEVICE,
     DOMAIN,
     BTHomeBleEvent,
 )
-from .coordinator import BTHomePassiveBluetoothProcessorCoordinator
+from .coordinator import BTHomePassiveBluetoothProcessorCoordinator, get_counter_store
 from .types import BTHomeConfigEntry
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.EVENT, Platform.SENSOR]
@@ -95,6 +96,10 @@ def process_service_info(
     issue_registry = ir.async_get(hass)
     issue_id = get_encryption_issue_id(entry.entry_id)
     update = data.update(service_info)
+
+    if data.replay_detected:
+        return SensorUpdate(title=None, devices={})
+    coordinator.async_counter_updated()
 
     # Block unencrypted payloads for devices that were previously verified as encrypted.
     if entry.data.get(CONF_BINDKEY) and data.downgrade_detected:
@@ -234,7 +239,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> No
     kwargs = {}
     if bindkey := entry.data.get(CONF_BINDKEY):
         kwargs[CONF_BINDKEY] = bytes.fromhex(bindkey)
-    data = BTHomeBluetoothDeviceData(**kwargs)
+    replay_protection = entry.options.get(CONF_REPLAY_PROTECTION, False)
+    data = BTHomeBluetoothDeviceData(**kwargs, strict_counter=replay_protection)
 
     device_registry = dr.async_get(hass)
     event_classes = set(entry.data.get(CONF_DISCOVERED_EVENT_CLASSES, ()))
@@ -250,6 +256,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> No
         entry=entry,
         last_processed=hass.data.setdefault(LAST_PROCESSED, {}),
     )
+    if replay_protection:
+        await coordinator.async_load_counter()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -269,6 +277,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> N
     except Exception:
         entry.runtime_data.paused = False
         raise
+    if entry.options.get(CONF_REPLAY_PROTECTION):
+        # The next setup starts from this counter, also if the option was just enabled
+        await entry.runtime_data.async_save_counter()
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> None:
@@ -277,3 +288,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> N
     ir.async_delete_issue(hass, DOMAIN, get_encryption_issue_id(entry.entry_id))
     if entry.unique_id:
         hass.data.get(LAST_PROCESSED, {}).pop(entry.unique_id, None)
+    await get_counter_store(hass, entry.entry_id).async_remove()

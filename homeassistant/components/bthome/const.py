@@ -6,6 +6,7 @@ DOMAIN = "bthome"
 
 CONF_BINDKEY: Final = "bindkey"
 CONF_DISCOVERED_EVENT_CLASSES: Final = "known_events"
+CONF_REPLAY_PROTECTION: Final = "replay_protection"
 CONF_SLEEPY_DEVICE: Final = "sleepy_device"
 CONF_SUBTYPE: Final = "subtype"
 

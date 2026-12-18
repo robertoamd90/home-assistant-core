@@ -13,11 +13,21 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
+from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN, callback
 
-from .const import DOMAIN
+from .const import CONF_BINDKEY, CONF_REPLAY_PROTECTION, DOMAIN
+from .types import BTHomeConfigEntry
+
+OPTIONS_SCHEMA = probatio.Schema(
+    {probatio.Required(CONF_REPLAY_PROTECTION, default=False): bool}
+)
 
 
 @dataclasses.dataclass
@@ -37,6 +47,20 @@ class BTHomeConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for BTHome Bluetooth."""
 
     VERSION = 1
+
+    @classmethod
+    @callback
+    @override
+    def async_supports_options_flow(cls, config_entry: BTHomeConfigEntry) -> bool:
+        """Return True if the device is encrypted, others send no counter."""
+        return bool(config_entry.data.get(CONF_BINDKEY))
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: BTHomeConfigEntry) -> BTHomeOptionsFlow:
+        """Return the options flow."""
+        return BTHomeOptionsFlow()
 
     def __init__(self) -> None:
         """Initialize the config flow."""
@@ -193,4 +217,22 @@ class BTHomeConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(
             title=self.context["title_placeholders"]["name"],
             data=data,
+        )
+
+
+class BTHomeOptionsFlow(OptionsFlowWithReload):
+    """Handle the options of an encrypted BTHome device."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Manage the options."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA, self.config_entry.options
+            ),
         )
